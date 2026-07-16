@@ -1,36 +1,27 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Autonomous Negotiation Agent
+
+This repository houses the **Autonomous Negotiation Agent**, an LLM-driven buyer agent negotiating a multi-issue vendor contract renewal against a rule-based deterministic counterparty.
+
+## Architecture
+
+The system is built on Next.js and consists of:
+
+1. **Scenario & Utility Model**: A multi-issue negotiation space (Price, Contract Length, SLA, Payment Terms) where each side has private preferences (weights and directions). The baseline evaluation metric is the **Nash Bargaining Solution**.
+2. **Rule-Based Counterparty**: A deterministic seller agent that employs a time-dependent concession tactic (Boulware). By using a deterministic opponent, we isolate the performance of the LLM agent and make the evaluation reproducible.
+3. **LLM Buyer Agent**: An agent that interprets the counterparty's offers and generates natural language responses and structured counter-offers using tool calling.
+4. **Eval Harness & Self-Reflection**: After each negotiation, the agent's performance (value captured vs. Nash baseline) is measured. The agent then reflects on its transcript to identify over-concessions and updates a persistent **Negotiation Playbook**.
+5. **Dashboard UI**: A real-time Next.js transcript viewer that charts the agent's performance across successive runs and displays the evolving playbook.
+
+## The Messy Last-Mile
+
+Building this system required addressing several practical realities of LLM negotiations:
+
+- **Nash Baseline Edge Cases**: In highly asymmetric utility functions, the Nash Bargaining Solution sometimes prescribes extreme concessions on one issue to gain on another. The LLM must be taught to recognize these pareto-optimal tradeoffs rather than just haggling on price.
+- **Counterparty Tactic Sensitivity**: The Boulware tactic holds out aggressively. Initial versions of the LLM buyer would assume the seller was rigid and concede too early. The self-reflective playbook loop was critical in teaching the agent to "hold the line" until the later rounds.
+- **Timeout Loops**: Negotiations can easily stall if both agents refuse to concede. The engine enforces a strict round limit to force concessions or a walk-away outcome.
 
 ## Getting Started
 
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Install dependencies: `npm install`
+2. Run the development server: `npm run dev`
+3. Open [http://localhost:3000](http://localhost:3000)
