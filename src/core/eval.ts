@@ -8,6 +8,7 @@ export interface EvalResult {
   valueRatio: number; // captured / baseline
   roundsTaken: number;
   isAgreement: boolean;
+  isTechnicalFailure: boolean;
 }
 
 export function evaluateNegotiation(state: NegotiationState): EvalResult {
@@ -21,7 +22,31 @@ export function evaluateNegotiation(state: NegotiationState): EvalResult {
 
   const nashBaseline = nash ? nash.buyerUtility : 0;
 
-  if (state.status === "AGREEMENT_REACHED" && state.finalOffer) {
+  // Detect technical failure: identical offers from buyer for 2+ consecutive rounds
+  let isTechnicalFailure = false;
+  const buyerOffers = state.transcript
+    .filter(msg => msg.role === "BUYER" && msg.offer)
+    .map(msg => msg.offer!);
+    
+  if (buyerOffers.length >= 2) {
+    let consecutiveIdentical = 0;
+    for (let i = 1; i < buyerOffers.length; i++) {
+      const prev = buyerOffers[i - 1];
+      const curr = buyerOffers[i];
+      const isIdentical = Object.keys(curr).every(k => curr[k] === prev[k]);
+      if (isIdentical) {
+        consecutiveIdentical++;
+        if (consecutiveIdentical >= 2) { // 3 identical offers in a row (2 pairs)
+          isTechnicalFailure = true;
+          break;
+        }
+      } else {
+        consecutiveIdentical = 0;
+      }
+    }
+  }
+
+  if (state.status === "AGREEMENT_REACHED" && state.finalOffer && !isTechnicalFailure) {
     const buyerValue = calculateUtility(state.finalOffer, state.scenario, defaultBuyerPreferences);
     return {
       buyerValueCaptured: buyerValue,
@@ -29,6 +54,7 @@ export function evaluateNegotiation(state: NegotiationState): EvalResult {
       valueRatio: nashBaseline > 0 ? buyerValue / nashBaseline : 0,
       roundsTaken: state.currentRound + 1,
       isAgreement: true,
+      isTechnicalFailure: false,
     };
   } else {
     return {
@@ -37,6 +63,7 @@ export function evaluateNegotiation(state: NegotiationState): EvalResult {
       valueRatio: 0,
       roundsTaken: state.currentRound + 1,
       isAgreement: false,
+      isTechnicalFailure,
     };
   }
 }
@@ -47,9 +74,11 @@ export async function generatePlaybookUpdate(
   evalResult: EvalResult,
   currentPlaybook: string
 ): Promise<string> {
-  // Real implementation calls Claude Sonnet/Opus with the transcript, eval result, and current playbook
-  // It asks the LLM: "Where did you concede too early? What tactic worked? Update the playbook."
+  if (evalResult.isTechnicalFailure) {
+    return currentPlaybook; // Do not draw lessons from a broken run
+  }
 
+  // Real implementation calls Claude Sonnet/Opus with the transcript, eval result, and current playbook
   const simulatedUpdate = `
 # Negotiation Playbook
 
@@ -59,7 +88,7 @@ Always aim for max utility initially.
 ## Evolving Insights
 - The counterparty starts with extreme offers and concedes slowly.
 - We achieved a value ratio of ${(evalResult.valueRatio * 100).toFixed(1)}% in the last run.
-- Lesson: Do not accept the first counter-offer. Hold out until round 5 before making major concessions on price.
+- Lesson: We successfully tracked state and countered. Continue adapting to the seller's concessions.
 `;
 
   return simulatedUpdate.trim();

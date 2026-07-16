@@ -31,16 +31,41 @@ export class LLMBuyerAgent {
 
   // Real implementation will call an LLM API endpoint (e.g., /api/chat)
   async generateResponse(state: NegotiationState, playbook: string): Promise<Message> {
+    const roundsRemaining = state.maxRounds - state.currentRound - 1;
+    const lastSellerMessage = state.transcript.filter(m => m.role === "SELLER").pop();
+    const lastSellerOffer = lastSellerMessage?.offer;
+
+    // --- PROMPT CONSTRUCTION SCAFFOLDING ---
+    // The actual LLM prompt will include:
+    // 1. The full sequence of prior offers from both sides (state.transcript)
+    // 2. Round context: `We are in round ${state.currentRound + 1} of ${state.maxRounds}. ${roundsRemaining} rounds remaining.`
+    // 3. The seller's most recent offer explicitly called out: `${JSON.stringify(lastSellerOffer)}`
+    // 4. Instructions: "Respond to that specific offer — concede, hold, or counter — do not restate an opening position."
+    
+    // Mock dynamic concession logic to simulate the agent tracking state:
+    // We step down our demands gradually across the rounds.
     const mockOffer: Offer = {
-      price: 90000,
-      contractLength: 12,
-      sla: 24,
-      paymentTerms: 30
+      price: Math.min(150000, 60000 + (state.currentRound * 5000)),
+      contractLength: 12 + (state.currentRound >= 5 ? 12 : 0), // concede on length later
+      sla: Math.min(48, 12 + (state.currentRound * 2)),
+      paymentTerms: Math.max(15, 60 - (state.currentRound * 5))
     };
+
+    // If we're close enough to the seller's offer, accept it (simulate reaching agreement)
+    if (lastSellerOffer && state.currentRound > 3) {
+      if (lastSellerOffer.price <= mockOffer.price + 5000) {
+        return {
+          role: "BUYER",
+          content: "Those terms are acceptable. We have a deal.",
+          action: "ACCEPT",
+          offer: lastSellerOffer
+        };
+      }
+    }
 
     return {
       role: "BUYER",
-      content: "I propose these terms as a starting point for our discussion.",
+      content: `I have reviewed your offer. Since we have ${roundsRemaining} rounds left, I am willing to concede slightly. I propose these updated terms.`,
       offer: mockOffer,
       action: "PROPOSE"
     };
