@@ -69,6 +69,8 @@ export function evaluateNegotiation(state: NegotiationState): EvalResult {
 }
 
 // Scaffolding for the self-reflective playbook update
+import { Anthropic } from "@anthropic-ai/sdk";
+
 export async function generatePlaybookUpdate(
   state: NegotiationState,
   evalResult: EvalResult,
@@ -78,18 +80,30 @@ export async function generatePlaybookUpdate(
     return currentPlaybook; // Do not draw lessons from a broken run
   }
 
-  // Real implementation calls Claude Sonnet/Opus with the transcript, eval result, and current playbook
-  const simulatedUpdate = `
-# Negotiation Playbook
+  if (!process.env.ANTHROPIC_API_KEY) {
+    throw new Error("ANTHROPIC_API_KEY is missing in the environment. Please provide it to run the real playbook generation.");
+  }
 
-## Base Strategy
-Always aim for max utility initially.
+  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
-## Evolving Insights
-- The counterparty starts with extreme offers and concedes slowly.
-- We achieved a value ratio of ${(evalResult.valueRatio * 100).toFixed(1)}% in the last run.
-- Lesson: We successfully tracked state and countered. Continue adapting to the seller's concessions.
-`;
+  const prompt = `You are an expert negotiator reflecting on a recent simulation to update your playbook.
+Here was the transcript:
+${state.transcript.map(m => `${m.role}: ${m.content} ${m.offer ? JSON.stringify(m.offer) : ""}`).join("\n")}
 
-  return simulatedUpdate.trim();
+We achieved a value ratio of ${(evalResult.valueRatio * 100).toFixed(1)}% against the Nash baseline.
+Status: ${state.status}
+Rounds taken: ${evalResult.roundsTaken} out of ${state.maxRounds}
+
+Here is your CURRENT playbook:
+${currentPlaybook}
+
+Please provide an UPDATED playbook. It should be concise and formatted in Markdown. Remove strategies that didn't work and add new insights derived specifically from this transcript.`;
+
+  const response = await anthropic.messages.create({
+    model: "claude-3-5-sonnet-20240620",
+    max_tokens: 1024,
+    messages: [{ role: "user", content: prompt }]
+  });
+
+  return (response.content[0] as any).text.trim();
 }

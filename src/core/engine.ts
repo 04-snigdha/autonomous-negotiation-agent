@@ -20,6 +20,14 @@ export interface NegotiationState {
   finalOffer?: Offer;
 }
 
+import { Anthropic } from "@anthropic-ai/sdk";
+import * as dotenv from "dotenv";
+dotenv.config();
+
+const anthropic = new Anthropic({
+  apiKey: process.env.ANTHROPIC_API_KEY || "",
+});
+
 export class LLMBuyerAgent {
   scenario: Scenario;
   preferences: AgentPreferences;
@@ -29,45 +37,75 @@ export class LLMBuyerAgent {
     this.preferences = preferences;
   }
 
-  // Real implementation will call an LLM API endpoint (e.g., /api/chat)
+  // Real implementation calling Claude API
   async generateResponse(state: NegotiationState, playbook: string): Promise<Message> {
     const roundsRemaining = state.maxRounds - state.currentRound - 1;
     const lastSellerMessage = state.transcript.filter(m => m.role === "SELLER").pop();
     const lastSellerOffer = lastSellerMessage?.offer;
 
-    // --- PROMPT CONSTRUCTION SCAFFOLDING ---
-    // The actual LLM prompt will include:
-    // 1. The full sequence of prior offers from both sides (state.transcript)
-    // 2. Round context: `We are in round ${state.currentRound + 1} of ${state.maxRounds}. ${roundsRemaining} rounds remaining.`
-    // 3. The seller's most recent offer explicitly called out: `${JSON.stringify(lastSellerOffer)}`
-    // 4. Instructions: "Respond to that specific offer — concede, hold, or counter — do not restate an opening position."
-    
-    // Mock dynamic concession logic to simulate the agent tracking state:
-    // We step down our demands gradually across the rounds.
-    const mockOffer: Offer = {
-      price: Math.min(150000, 60000 + (state.currentRound * 5000)),
-      contractLength: 12 + (state.currentRound >= 5 ? 12 : 0), // concede on length later
-      sla: Math.min(48, 12 + (state.currentRound * 2)),
-      paymentTerms: Math.max(15, 60 - (state.currentRound * 5))
-    };
-
-    // If we're close enough to the seller's offer, accept it (simulate reaching agreement)
-    if (lastSellerOffer && state.currentRound > 3) {
-      if (lastSellerOffer.price <= mockOffer.price + 5000) {
-        return {
-          role: "BUYER",
-          content: "Those terms are acceptable. We have a deal.",
-          action: "ACCEPT",
-          offer: lastSellerOffer
-        };
-      }
+    if (!process.env.ANTHROPIC_API_KEY) {
+      throw new Error("ANTHROPIC_API_KEY is missing in the environment. Please provide it to run the real LLM-backed buyer agent.");
     }
+
+    const systemPrompt = `You are a professional buyer agent negotiating a software vendor contract renewal.
+The issues are: Price (USD), Contract Length (Months), SLA Response Time (Hours), and Payment Terms (Days Net).
+Your goal is to maximize your utility. You prefer lower prices, shorter contracts (more flexibility), lower SLAs (faster response), and higher payment terms (pay later).
+Here is your current negotiation playbook:
+${playbook}
+
+You MUST use the provided tool to output your response and structured offer.`;
+
+    const transcriptText = state.transcript.map(m => `${m.role}: ${m.content} ${m.offer ? JSON.stringify(m.offer) : ""}`).join("\n");
+
+    const userPrompt = `
+We are in round ${state.currentRound + 1} of ${state.maxRounds}. ${roundsRemaining} rounds remaining.
+Here is the transcript so far:
+${transcriptText}
+
+The seller's most recent offer is: ${lastSellerOffer ? JSON.stringify(lastSellerOffer) : "None"}
+
+Please evaluate this offer and respond. If the offer is acceptable, you can ACCEPT. Otherwise, you must PROPOSE a counter-offer or WALK_AWAY. Do NOT restate your opening position. Make reasonable concessions based on the rounds remaining and your playbook.`;
+
+    const response = await anthropic.messages.create({
+      model: "claude-3-5-sonnet-20240620",
+      max_tokens: 1024,
+      system: systemPrompt,
+      messages: [{ role: "user", content: userPrompt }],
+      tools: [
+        {
+          name: "respond_to_offer",
+          description: "Submit your natural language response and your structured offer/decision.",
+          input_schema: {
+            type: "object",
+            properties: {
+              content: { type: "string", description: "Your natural language response" },
+              action: { type: "string", enum: ["PROPOSE", "ACCEPT", "WALK_AWAY"] },
+              offer: { 
+                type: "object",
+                properties: {
+                  price: { type: "number" },
+                  contractLength: { type: "number" },
+                  sla: { type: "number" },
+                  paymentTerms: { type: "number" }
+                },
+                required: ["price", "contractLength", "sla", "paymentTerms"]
+              }
+            },
+            required: ["content", "action"]
+          }
+        }
+      ],
+      tool_choice: { type: "tool", name: "respond_to_offer" }
+    });
+
+    const toolCall = response.content.find(c => c.type === "tool_use") as any;
+    const args = toolCall.input;
 
     return {
       role: "BUYER",
-      content: `I have reviewed your offer. Since we have ${roundsRemaining} rounds left, I am willing to concede slightly. I propose these updated terms.`,
-      offer: mockOffer,
-      action: "PROPOSE"
+      content: args.content,
+      action: args.action,
+      offer: args.offer
     };
   }
 }
@@ -80,20 +118,26 @@ export class NegotiationEngine {
 
   constructor(
     playbook: string = "",
-    buyerPrefs: AgentPreferences = defaultBuyerPreferences,
-    sellerPrefs: AgentPreferences = defaultSellerPreferences,
+    buyerPrefs?: AgentPreferences,
+    sellerPrefs?: AgentPreferences,
     maxRounds: number = 10
   ) {
     this.playbook = playbook;
+    
+    // Generate new random scenario and preferences per instance
+    const scenario = generateRandomScenario();
+    const finalBuyerPrefs = buyerPrefs || generateRandomPreferences("BUYER");
+    const finalSellerPrefs = sellerPrefs || generateRandomPreferences("SELLER");
+
     this.state = {
-      scenario: VendorContractScenario,
+      scenario: scenario,
       maxRounds,
       currentRound: 0,
       transcript: [],
       status: "IN_PROGRESS",
     };
-    this.buyer = new LLMBuyerAgent(this.state.scenario, buyerPrefs);
-    this.seller = new RuleBasedCounterparty(this.state.scenario, sellerPrefs, buyerPrefs, maxRounds);
+    this.buyer = new LLMBuyerAgent(this.state.scenario, finalBuyerPrefs);
+    this.seller = new RuleBasedCounterparty(this.state.scenario, finalSellerPrefs, finalBuyerPrefs, maxRounds);
   }
 
   private generateSellerMessage(offer: Offer, isCounter: boolean = false): Message {

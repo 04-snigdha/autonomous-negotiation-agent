@@ -44,32 +44,36 @@ export function calculateUtility(
   return totalUtility;
 }
 
-export const defaultBuyerPreferences: AgentPreferences = {
-  weights: {
-    price: 0.6,
-    contractLength: 0.1,
-    sla: 0.15,
-    paymentTerms: 0.15,
-  },
-  directions: {
-    price: -1, // prefers lower price
-    contractLength: -1, // prefers shorter commitment (flexibility)
-    sla: -1, // prefers lower response time (faster support)
-    paymentTerms: 1, // prefers higher net terms (pay later)
-  },
-};
+export function generateRandomPreferences(role: "BUYER" | "SELLER"): AgentPreferences {
+  let w1 = Math.random() * 0.5 + 0.1;
+  let w2 = Math.random() * 0.5 + 0.1;
+  let w3 = Math.random() * 0.5 + 0.1;
+  let w4 = Math.random() * 0.5 + 0.1;
+  
+  w1 += 0.5; // Price is generally most important
 
-export const defaultSellerPreferences: AgentPreferences = {
-  weights: {
-    price: 0.4,
-    contractLength: 0.3,
-    sla: 0.15,
-    paymentTerms: 0.15,
-  },
-  directions: {
-    price: 1, // prefers higher price
-    contractLength: 1, // prefers longer commitment
-    sla: 1, // prefers higher response time (less strict)
-    paymentTerms: -1, // prefers lower net terms (get paid faster)
-  },
-};
+  const total = w1 + w2 + w3 + w4;
+  
+  return {
+    weights: {
+      price: w1 / total,
+      contractLength: w2 / total,
+      sla: w3 / total,
+      paymentTerms: w4 / total,
+    },
+    directions: role === "BUYER" ? {
+      price: -1,
+      contractLength: -1,
+      sla: -1,
+      paymentTerms: 1,
+    } : {
+      price: 1,
+      contractLength: 1,
+      sla: 1,
+      paymentTerms: -1,
+    }
+  };
+}
+
+export const defaultBuyerPreferences: AgentPreferences = generateRandomPreferences("BUYER");
+export const defaultSellerPreferences: AgentPreferences = generateRandomPreferences("SELLER");

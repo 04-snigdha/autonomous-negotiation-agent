@@ -9,15 +9,28 @@ import { User, Bot, Play, FastForward, FileText, CheckCircle, XCircle } from "lu
 export default function Dashboard() {
   const [engine, setEngine] = useState<NegotiationEngine | null>(null);
   const [state, setState] = useState<NegotiationState | null>(null);
-  const [playbook, setPlaybook] = useState<string>("# Negotiation Playbook\n\nNo insights yet.");
+  const [playbook, setPlaybook] = useState<string>("Loading playbook...");
   const [evalHistory, setEvalHistory] = useState<(EvalResult & { run: number })[]>([]);
   const [isRunning, setIsRunning] = useState(false);
 
   // Initialize
   useEffect(() => {
-    const newEngine = new NegotiationEngine(playbook);
-    setEngine(newEngine);
-    setState(newEngine.state);
+    fetch("/api/playbook")
+      .then(res => res.json())
+      .then(data => {
+        setPlaybook(data.playbook);
+        const newEngine = new NegotiationEngine(data.playbook);
+        setEngine(newEngine);
+        setState(newEngine.state);
+      })
+      .catch(err => {
+        console.error(err);
+        const fb = "# Negotiation Playbook\n\nNo insights yet.";
+        setPlaybook(fb);
+        const newEngine = new NegotiationEngine(fb);
+        setEngine(newEngine);
+        setState(newEngine.state);
+      });
   }, []);
 
   const handleNextStep = async () => {
@@ -51,8 +64,17 @@ export default function Dashboard() {
     setEvalHistory(newHistory);
 
     // Reflect and update playbook
-    const updatedPlaybook = await generatePlaybookUpdate(finalState, result, currEngine.playbook);
-    setPlaybook(updatedPlaybook);
+    try {
+      const updatedPlaybook = await generatePlaybookUpdate(finalState, result, currEngine.playbook);
+      await fetch("/api/playbook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ playbook: updatedPlaybook })
+      });
+      setPlaybook(updatedPlaybook);
+    } catch (e) {
+      console.warn("Playbook generation failed (API keys likely missing):", e);
+    }
   };
 
   const handleNewNegotiation = () => {
