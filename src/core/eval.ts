@@ -22,26 +22,32 @@ export function evaluateNegotiation(state: NegotiationState): EvalResult {
 
   const nashBaseline = nash ? nash.buyerUtility : 0;
 
-  // Detect technical failure: identical offers from buyer for 2+ consecutive rounds
+  // Detect technical failure: Utility changes by < 0.01 for 2 consecutive transitions, EXCEPT in the final 2 rounds.
   let isTechnicalFailure = false;
-  const buyerOffers = state.transcript
-    .filter(msg => msg.role === "BUYER" && msg.offer)
-    .map(msg => msg.offer!);
-    
-  if (buyerOffers.length >= 2) {
-    let consecutiveIdentical = 0;
-    for (let i = 1; i < buyerOffers.length; i++) {
-      const prev = buyerOffers[i - 1];
-      const curr = buyerOffers[i];
-      const isIdentical = Object.keys(curr).every(k => curr[k] === prev[k]);
-      if (isIdentical) {
-        consecutiveIdentical++;
-        if (consecutiveIdentical >= 2) { // 3 identical offers in a row (2 pairs)
+  
+  // Filter buyer offers that occur before the last 2 rounds
+  const earlyBuyerOffers = state.transcript
+    .map((msg, index) => ({ msg, index: Math.floor(index / 2) })) // approximate round number
+    .filter(({ msg, index }) => msg.role === "BUYER" && msg.offer && index < state.maxRounds - 2)
+    .map(({ msg }) => msg.offer!);
+
+  if (earlyBuyerOffers.length >= 3) {
+    let consecutiveStuck = 0;
+    for (let i = 1; i < earlyBuyerOffers.length; i++) {
+      const prev = earlyBuyerOffers[i - 1];
+      const curr = earlyBuyerOffers[i];
+      
+      const prevU = calculateUtility(prev, state.scenario, defaultSellerPreferences);
+      const currU = calculateUtility(curr, state.scenario, defaultSellerPreferences);
+      
+      if (Math.abs(currU - prevU) < 0.01) {
+        consecutiveStuck++;
+        if (consecutiveStuck >= 2) {
           isTechnicalFailure = true;
           break;
         }
       } else {
-        consecutiveIdentical = 0;
+        consecutiveStuck = 0;
       }
     }
   }
