@@ -66,6 +66,17 @@ The seller's most recent offer is: ${lastSellerOffer ? JSON.stringify(lastSeller
 
 Please evaluate this offer and respond. If the offer is acceptable, you can ACCEPT. Otherwise, you must PROPOSE a counter-offer or WALK_AWAY. Do NOT restate your opening position. Make reasonable concessions based on the rounds remaining and your playbook.`;
 
+    const priceIssue = state.scenario.issues.find(i => i.id === "price")!;
+    const lengthIssue = state.scenario.issues.find(i => i.id === "contractLength")!;
+    const slaIssue = state.scenario.issues.find(i => i.id === "sla")!;
+    const termsIssue = state.scenario.issues.find(i => i.id === "paymentTerms")!;
+
+    const generateEnum = (min: number, max: number, step: number) => {
+      const arr = [];
+      for (let v = min; v <= max; v += step) arr.push(v);
+      return arr;
+    };
+
     const response = await anthropic.messages.create({
       model: "claude-3-5-sonnet-20240620",
       max_tokens: 1024,
@@ -83,10 +94,10 @@ Please evaluate this offer and respond. If the offer is acceptable, you can ACCE
               offer: { 
                 type: "object",
                 properties: {
-                  price: { type: "number" },
-                  contractLength: { type: "number" },
-                  sla: { type: "number" },
-                  paymentTerms: { type: "number" }
+                  price: { type: "number", enum: generateEnum(priceIssue.min, priceIssue.max, priceIssue.step) },
+                  contractLength: { type: "number", enum: generateEnum(lengthIssue.min, lengthIssue.max, lengthIssue.step) },
+                  sla: { type: "number", enum: generateEnum(slaIssue.min, slaIssue.max, slaIssue.step) },
+                  paymentTerms: { type: "number", enum: generateEnum(termsIssue.min, termsIssue.max, termsIssue.step) }
                 },
                 required: ["price", "contractLength", "sla", "paymentTerms"]
               }
